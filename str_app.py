@@ -8,9 +8,9 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import plotly.express as px
-import plotly.graph_objects as go
 
 from sqlalchemy import create_engine, URL, text
+from sqlalchemy.exc import SQLAlchemyError
 
 
 # ============================================================
@@ -24,9 +24,6 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-st.success("CORRECT CREDIT RISK APP IS RUNNING")
-st.write("Running file:", __file__)
-
 
 # ============================================================
 # 2. CUSTOM DESIGN
@@ -34,36 +31,25 @@ st.write("Running file:", __file__)
 
 st.markdown("""
 <style>
-
-/* Main application background */
 .stApp {
     background-color: #F5F7FB;
     color: #172554;
 }
 
-/* Main content area */
 .block-container {
     padding-top: 1.5rem;
     padding-bottom: 2rem;
 }
 
-/* All headings */
 h1, h2, h3, h4 {
     color: #172554 !important;
     font-weight: 700 !important;
 }
 
-/* General text */
 p, label, li {
     color: #334155 !important;
 }
 
-/* Markdown text */
-[data-testid="stMarkdownContainer"] {
-    color: #334155 !important;
-}
-
-/* Metric cards */
 [data-testid="stMetric"] {
     background-color: #FFFFFF !important;
     border: 1px solid #DCE3EF;
@@ -71,106 +57,115 @@ p, label, li {
     border-radius: 12px;
 }
 
-/* Metric labels */
 [data-testid="stMetricLabel"] {
     color: #475569 !important;
 }
 
-/* Metric values */
 [data-testid="stMetricValue"] {
     color: #1D4ED8 !important;
     font-weight: 700 !important;
 }
 
-/* Sidebar */
 [data-testid="stSidebar"] {
     background-color: #EAF0F8 !important;
 }
 
-
-/* MySQL Connected message */
-[data-testid="stSidebar"] [data-testid="stAlert"] {
-    background-color: #DCFCE7 !important;
-    border: 1px solid #86EFAC !important;
-    border-radius: 10px !important;
-}
-
-[data-testid="stSidebar"] [data-testid="stAlert"] p,
-[data-testid="stSidebar"] [data-testid="stAlert"] div,
-[data-testid="stSidebar"] [data-testid="stAlert"] span {
-    color: #166534 !important;
-    font-weight: 700 !important;
-}
-
-/* Sidebar text */
-[data-testid="stSidebar"] p,
-[data-testid="stSidebar"] label,
-[data-testid="stSidebar"] span,
-[data-testid="stSidebar"] h1,
-[data-testid="stSidebar"] h2,
-[data-testid="stSidebar"] h3 {
-    color: #172554 !important;
-}
-
-/* Input fields */
-.stTextInput input,
-.stNumberInput input {
+.stTextInput input {
     color: #172554 !important;
     background-color: #FFFFFF !important;
 }
 
-/* Buttons */
 .stButton button {
     background-color: #2563EB;
-    color: #FFFFFF !important;
+    color: white !important;
     border-radius: 8px;
     border: none;
     font-weight: 600;
 }
 
-/* Success messages */
 [data-testid="stAlert"] {
     border-radius: 10px;
 }
-
 </style>
 """, unsafe_allow_html=True)
+
 
 # ============================================================
 # 3. MYSQL DATABASE CONNECTION
 # ============================================================
 
+st.sidebar.title("🔐 Database Connection")
+
+mysql_password = st.sidebar.text_input(
+    "Enter MySQL Root Password",
+    type="password",
+    placeholder="Enter your MySQL password"
+)
+
+if not mysql_password:
+    st.info("Please enter your MySQL password in the sidebar.")
+    st.stop()
+
+
 @st.cache_resource
-def get_engine():
+def get_engine(password):
 
     url = URL.create(
         drivername="mysql+pymysql",
         username="root",
-        password="Sivarathi@83",
+        password=password,
         host="localhost",
         port=3306,
         database="credit_risk"
     )
 
-    engine = create_engine(
+    return create_engine(
         url,
         pool_pre_ping=True,
-        connect_args={"connect_timeout": 10}
+        pool_recycle=3600
     )
 
-    return engine
+
+try:
+
+    engine = get_engine(mysql_password)
+
+    with engine.connect() as connection:
+
+        db_name = connection.execute(
+            text("SELECT DATABASE()")
+        ).scalar()
+
+        connection.execute(text("SELECT 1"))
+
+    st.sidebar.success("MySQL Connected Successfully!")
+
+    st.sidebar.write("Database:", db_name)
+    st.sidebar.write("Table: loan_data")
+
+except SQLAlchemyError as error:
+
+    st.error("MySQL Database Connection Failed.")
+
+    st.error(
+        "Check your MySQL username, password, "
+        "database and MySQL server."
+    )
+
+    st.exception(error)
+    st.stop()
 
 
 # ============================================================
-# 4. FETCH DATA FROM MYSQL
+# 4. FETCH CLEANED DATA FROM MYSQL
 # ============================================================
 
 @st.cache_data(ttl=300)
-def load_data():
+def load_data(password):
 
-    engine = get_engine()
+    db_engine = get_engine(password)
 
-    with engine.connect() as connection:
+    with db_engine.connect() as connection:
 
         df = pd.read_sql(
             text("SELECT * FROM loan_data"),
@@ -178,7 +173,9 @@ def load_data():
         )
 
     if df.empty:
-        raise ValueError("No records found in loan_data table.")
+        raise ValueError(
+            "The loan_data table contains no records."
+        )
 
     return df
 
@@ -195,12 +192,12 @@ st.markdown(
 
 try:
 
-    df = load_data()
+    df = load_data(mysql_password)
 
-except Exception as e:
+except Exception as error:
 
     st.error("Database connection or data loading failed.")
-    st.exception(e)
+    st.exception(error)
     st.stop()
 
 
@@ -214,8 +211,14 @@ numeric_columns = [
     "AMT_APPLICATION",
     "AMT_CREDIT",
     "AMT_DOWN_PAYMENT",
+    "AMT_GOODS_PRICE",
     "DAYS_DECISION",
-    "DAYS_TERMINATION"
+    "DAYS_TERMINATION",
+    "CNT_PAYMENT",
+    "DAYS_BIRTH",
+    "DAYS_EMPLOYED",
+    "CNT_CHILDREN",
+    "CNT_FAM_MEMBERS"
 ]
 
 for col in numeric_columns:
@@ -228,9 +231,8 @@ for col in numeric_columns:
         )
 
 
-if "SK_ID_CURR" in df.columns:
-
-    df = df.drop_duplicates()
+# Do not drop duplicates here.
+# Display the actual number of records stored in MySQL.
 
 
 # ============================================================
@@ -247,7 +249,10 @@ def money(value):
 
 def available(columns):
 
-    return all(col in df.columns for col in columns)
+    return all(
+        col in df.columns
+        for col in columns
+    )
 
 
 def chart(fig):
@@ -264,8 +269,10 @@ def metric(label, value):
 
 
 # ============================================================
-# 8. SIDEBAR
+# 8. SIDEBAR NAVIGATION
 # ============================================================
+
+st.sidebar.divider()
 
 st.sidebar.title("📊 CREDIT RISK")
 
@@ -280,13 +287,14 @@ page = st.sidebar.radio(
         "Financial Insights",
         "Statistical Analysis",
         "Customer Lookup",
-        "SQL Data Explorer"
+        "SQL Data Explorer",
+        "SQL Queries & Answers"
     ]
 )
 
 st.sidebar.divider()
 
-st.sidebar.success("MySQL Connected")
+st.sidebar.success("Database Connected")
 
 st.sidebar.write("Database: credit_risk")
 st.sidebar.write("Table: loan_data")
@@ -330,11 +338,15 @@ if page == "Overview":
 
     if "NAME_CONTRACT_STATUS" in df.columns:
 
-        status = df["NAME_CONTRACT_STATUS"].astype(str).str.strip()
+        status = (
+            df["NAME_CONTRACT_STATUS"]
+            .astype(str)
+            .str.strip()
+            .str.upper()
+        )
 
-        approved = status.str.upper().eq("APPROVED").sum()
-
-        refused = status.str.upper().eq("REFUSED").sum()
+        approved = status.eq("APPROVED").sum()
+        refused = status.eq("REFUSED").sum()
 
     approval_rate = (
         approved / total_applications * 100
@@ -365,8 +377,6 @@ if page == "Overview":
 
     st.divider()
 
-    # APPLICATION STATUS
-
     if "NAME_CONTRACT_STATUS" in df.columns:
 
         st.subheader("Application Status Distribution")
@@ -385,12 +395,10 @@ if page == "Overview":
             names="Status",
             values="Count",
             hole=0.45,
-            title="Approved, Refused and Other Applications"
+            title="Application Status Distribution"
         )
 
         chart(fig)
-
-    # CONTRACT TYPE
 
     if "NAME_CONTRACT_TYPE" in df.columns:
 
@@ -403,7 +411,10 @@ if page == "Overview":
             .reset_index()
         )
 
-        contract_df.columns = ["Contract Type", "Count"]
+        contract_df.columns = [
+            "Contract Type",
+            "Count"
+        ]
 
         fig = px.bar(
             contract_df,
@@ -431,8 +442,6 @@ elif page == "Credit Risk Analysis":
 
     st.header("📊 Credit Risk Analysis")
 
-    # STATUS DISTRIBUTION
-
     if "NAME_CONTRACT_STATUS" in df.columns:
 
         st.subheader("Approved vs Refused Applications")
@@ -444,7 +453,10 @@ elif page == "Credit Risk Analysis":
             .reset_index()
         )
 
-        status_df.columns = ["Status", "Applications"]
+        status_df.columns = [
+            "Status",
+            "Applications"
+        ]
 
         fig = px.bar(
             status_df,
@@ -457,8 +469,6 @@ elif page == "Credit Risk Analysis":
 
         chart(fig)
 
-    # CREDIT AMOUNT BY STATUS
-
     if available([
         "NAME_CONTRACT_STATUS",
         "AMT_CREDIT"
@@ -467,8 +477,10 @@ elif page == "Credit Risk Analysis":
         st.subheader("Credit Amount by Application Status")
 
         credit_df = (
-            df.groupby("NAME_CONTRACT_STATUS", dropna=False)
-            ["AMT_CREDIT"]
+            df.groupby(
+                "NAME_CONTRACT_STATUS",
+                dropna=False
+            )["AMT_CREDIT"]
             .sum()
             .reset_index()
         )
@@ -482,8 +494,6 @@ elif page == "Credit Risk Analysis":
         )
 
         chart(fig)
-
-    # CONTRACT TYPE
 
     if "NAME_CONTRACT_TYPE" in df.columns:
 
@@ -511,8 +521,6 @@ elif page == "Credit Risk Analysis":
 
         chart(fig)
 
-    # CONTRACT TYPE VS STATUS
-
     if available([
         "NAME_CONTRACT_TYPE",
         "NAME_CONTRACT_STATUS"
@@ -529,8 +537,6 @@ elif page == "Credit Risk Analysis":
         )
 
         chart(fig)
-
-    # SUMMARY TABLE
 
     if "NAME_CONTRACT_STATUS" in df.columns:
 
@@ -557,168 +563,131 @@ elif page == "Customer Demographics":
 
     st.header("👥 Customer Demographics")
 
-    demographic_columns = [
-        "CODE_GENDER",
-        "NAME_EDUCATION_TYPE",
-        "NAME_FAMILY_STATUS",
-        "NAME_INCOME_TYPE",
-        "OCCUPATION_TYPE",
-        "CNT_CHILDREN",
-        "CNT_FAM_MEMBERS",
-        "DAYS_BIRTH",
-        "DAYS_EMPLOYED"
-    ]
+    if "CODE_GENDER" in df.columns:
 
-    available_demo = [
-        col for col in demographic_columns
-        if col in df.columns
-    ]
+        st.subheader("Gender Distribution")
 
-    if not available_demo:
-
-        st.warning(
-            "No demographic columns are available in your dataset."
+        gender_df = (
+            df["CODE_GENDER"]
+            .fillna("Unknown")
+            .value_counts()
+            .reset_index()
         )
 
-    else:
+        gender_df.columns = ["Gender", "Count"]
 
-        # GENDER
+        fig = px.pie(
+            gender_df,
+            names="Gender",
+            values="Count",
+            hole=0.4
+        )
 
-        if "CODE_GENDER" in df.columns:
+        chart(fig)
 
-            st.subheader("Gender Distribution")
+    if "NAME_EDUCATION_TYPE" in df.columns:
 
-            gender_df = (
-                df["CODE_GENDER"]
-                .fillna("Unknown")
-                .value_counts()
-                .reset_index()
-            )
+        st.subheader("Education Distribution")
 
-            gender_df.columns = ["Gender", "Count"]
+        edu_df = (
+            df["NAME_EDUCATION_TYPE"]
+            .fillna("Unknown")
+            .value_counts()
+            .reset_index()
+        )
 
-            fig = px.pie(
-                gender_df,
-                names="Gender",
-                values="Count",
-                hole=0.4
-            )
+        edu_df.columns = ["Education", "Count"]
 
-            chart(fig)
+        fig = px.bar(
+            edu_df,
+            x="Education",
+            y="Count",
+            color="Education"
+        )
 
-        # EDUCATION
+        chart(fig)
 
-        if "NAME_EDUCATION_TYPE" in df.columns:
+    if "NAME_INCOME_TYPE" in df.columns:
 
-            st.subheader("Education Distribution")
+        st.subheader("Income Type Distribution")
 
-            edu_df = (
-                df["NAME_EDUCATION_TYPE"]
-                .fillna("Unknown")
-                .value_counts()
-                .reset_index()
-            )
+        income_df = (
+            df["NAME_INCOME_TYPE"]
+            .fillna("Unknown")
+            .value_counts()
+            .reset_index()
+        )
 
-            edu_df.columns = ["Education", "Count"]
+        income_df.columns = ["Income Type", "Count"]
 
-            fig = px.bar(
-                edu_df,
-                x="Education",
-                y="Count",
-                color="Education"
-            )
+        fig = px.bar(
+            income_df,
+            x="Income Type",
+            y="Count",
+            color="Income Type"
+        )
 
-            chart(fig)
+        chart(fig)
 
-        # INCOME TYPE
+    if "OCCUPATION_TYPE" in df.columns:
 
-        if "NAME_INCOME_TYPE" in df.columns:
+        st.subheader("Occupation Distribution")
 
-            st.subheader("Income Type Distribution")
+        occupation_df = (
+            df["OCCUPATION_TYPE"]
+            .fillna("Unknown")
+            .value_counts()
+            .head(10)
+            .reset_index()
+        )
 
-            income_df = (
-                df["NAME_INCOME_TYPE"]
-                .fillna("Unknown")
-                .value_counts()
-                .reset_index()
-            )
+        occupation_df.columns = ["Occupation", "Count"]
 
-            income_df.columns = ["Income Type", "Count"]
+        fig = px.bar(
+            occupation_df,
+            x="Occupation",
+            y="Count",
+            color="Occupation",
+            title="Top 10 Occupations"
+        )
 
-            fig = px.bar(
-                income_df,
-                x="Income Type",
-                y="Count",
-                color="Income Type"
-            )
+        chart(fig)
 
-            chart(fig)
+    if "NAME_FAMILY_STATUS" in df.columns:
 
-        # OCCUPATION
+        st.subheader("Family Status Distribution")
 
-        if "OCCUPATION_TYPE" in df.columns:
+        family_df = (
+            df["NAME_FAMILY_STATUS"]
+            .fillna("Unknown")
+            .value_counts()
+            .reset_index()
+        )
 
-            st.subheader("Occupation Distribution")
+        family_df.columns = ["Family Status", "Count"]
 
-            occupation_df = (
-                df["OCCUPATION_TYPE"]
-                .fillna("Unknown")
-                .value_counts()
-                .head(10)
-                .reset_index()
-            )
+        fig = px.pie(
+            family_df,
+            names="Family Status",
+            values="Count"
+        )
 
-            occupation_df.columns = ["Occupation", "Count"]
+        chart(fig)
 
-            fig = px.bar(
-                occupation_df,
-                x="Occupation",
-                y="Count",
-                color="Occupation",
-                title="Top 10 Occupations"
-            )
+    if "DAYS_BIRTH" in df.columns:
 
-            chart(fig)
+        st.subheader("Customer Age Distribution")
 
-        # FAMILY STATUS
+        age = df["DAYS_BIRTH"].abs() / 365.25
 
-        if "NAME_FAMILY_STATUS" in df.columns:
+        fig = px.histogram(
+            x=age,
+            nbins=30,
+            labels={"x": "Age (Years)"},
+            title="Customer Age Distribution"
+        )
 
-            st.subheader("Family Status Distribution")
-
-            family_df = (
-                df["NAME_FAMILY_STATUS"]
-                .fillna("Unknown")
-                .value_counts()
-                .reset_index()
-            )
-
-            family_df.columns = ["Family Status", "Count"]
-
-            fig = px.pie(
-                family_df,
-                names="Family Status",
-                values="Count"
-            )
-
-            chart(fig)
-
-        # AGE DISTRIBUTION
-
-        if "DAYS_BIRTH" in df.columns:
-
-            st.subheader("Customer Age Distribution")
-
-            age = df["DAYS_BIRTH"].abs() / 365.25
-
-            fig = px.histogram(
-                x=age,
-                nbins=30,
-                labels={"x": "Age (Years)"},
-                title="Customer Age Distribution"
-            )
-
-            chart(fig)
+        chart(fig)
 
 
 # ============================================================
@@ -757,8 +726,6 @@ elif page == "Financial Insights":
 
     st.divider()
 
-    # APPLICATION VS CREDIT
-
     if available([
         "AMT_APPLICATION",
         "AMT_CREDIT"
@@ -776,8 +743,6 @@ elif page == "Financial Insights":
 
         chart(fig)
 
-    # ANNUITY BY CONTRACT TYPE
-
     if available([
         "NAME_CONTRACT_TYPE",
         "AMT_ANNUITY"
@@ -786,8 +751,10 @@ elif page == "Financial Insights":
         st.subheader("Average Annuity by Contract Type")
 
         annuity_df = (
-            df.groupby("NAME_CONTRACT_TYPE", dropna=False)
-            ["AMT_ANNUITY"]
+            df.groupby(
+                "NAME_CONTRACT_TYPE",
+                dropna=False
+            )["AMT_ANNUITY"]
             .mean()
             .reset_index()
         )
@@ -800,8 +767,6 @@ elif page == "Financial Insights":
         )
 
         chart(fig)
-
-    # PAYMENT TYPE
 
     if "NAME_PAYMENT_TYPE" in df.columns:
 
@@ -825,8 +790,6 @@ elif page == "Financial Insights":
 
         chart(fig)
 
-    # CLIENT TYPE
-
     if "NAME_CLIENT_TYPE" in df.columns:
 
         st.subheader("Client Type Distribution")
@@ -849,32 +812,32 @@ elif page == "Financial Insights":
 
         chart(fig)
 
-    # SELLER INDUSTRY
-
     if "NAME_SELLER_INDUSTRY" in df.columns:
 
         st.subheader("Top 5 Seller Industries")
 
-        seller_df = (
-            df["NAME_SELLER_INDUSTRY"]
-            .fillna("Unknown")
-            .value_counts()
-            .head(5)
-            .reset_index()
-        )
+        if "AMT_CREDIT" in df.columns:
 
-        seller_df.columns = ["Seller Industry", "Count"]
+            seller_df = (
+                df.groupby(
+                    "NAME_SELLER_INDUSTRY",
+                    dropna=False
+                )["AMT_CREDIT"]
+                .sum()
+                .sort_values(ascending=False)
+                .head(5)
+                .reset_index()
+            )
 
-        fig = px.bar(
-            seller_df,
-            x="Seller Industry",
-            y="Count",
-            color="Seller Industry"
-        )
+            fig = px.bar(
+                seller_df,
+                x="NAME_SELLER_INDUSTRY",
+                y="AMT_CREDIT",
+                color="NAME_SELLER_INDUSTRY",
+                title="Top 5 Seller Industries by Total Credit"
+            )
 
-        chart(fig)
-
-    # DOWN PAYMENT
+            chart(fig)
 
     if "AMT_DOWN_PAYMENT" in df.columns:
 
@@ -887,8 +850,6 @@ elif page == "Financial Insights":
         )
 
         chart(fig)
-
-    # CREDIT AMOUNT DISTRIBUTION
 
     if "AMT_CREDIT" in df.columns:
 
@@ -930,8 +891,6 @@ elif page == "Statistical Analysis":
 
         st.divider()
 
-        # CORRELATION
-
         st.subheader("Correlation Analysis")
 
         correlation = numerical_df.corr()
@@ -945,8 +904,6 @@ elif page == "Statistical Analysis":
         )
 
         chart(fig)
-
-        # HIGHLY CORRELATED VARIABLES
 
         st.subheader("Strong Correlations")
 
@@ -1063,11 +1020,11 @@ elif page == "SQL Data Explorer":
 
     st.header("🗄️ SQL Data Explorer")
 
-    st.write("Explore and filter your MySQL loan_data table.")
+    st.write(
+        "Explore and filter your MySQL loan_data table."
+    )
 
     filtered_df = df.copy()
-
-    # CONTRACT TYPE
 
     if "NAME_CONTRACT_TYPE" in filtered_df.columns:
 
@@ -1088,8 +1045,6 @@ elif page == "SQL Data Explorer":
             filtered_df["NAME_CONTRACT_TYPE"].isin(selected)
         ]
 
-    # CONTRACT STATUS
-
     if "NAME_CONTRACT_STATUS" in filtered_df.columns:
 
         options = sorted(
@@ -1108,8 +1063,6 @@ elif page == "SQL Data Explorer":
         filtered_df = filtered_df[
             filtered_df["NAME_CONTRACT_STATUS"].isin(selected)
         ]
-
-    # CREDIT RANGE
 
     if "AMT_CREDIT" in filtered_df.columns:
 
@@ -1136,8 +1089,6 @@ elif page == "SQL Data Explorer":
                     )
                 ]
 
-    # CUSTOMER ID SEARCH
-
     if "SK_ID_CURR" in filtered_df.columns:
 
         search_id = st.text_input(
@@ -1149,13 +1100,15 @@ elif page == "SQL Data Explorer":
             if search_id.strip().isdigit():
 
                 filtered_df = filtered_df[
-                    filtered_df["SK_ID_CURR"] ==
-                    int(search_id.strip())
+                    filtered_df["SK_ID_CURR"]
+                    == int(search_id.strip())
                 ]
 
             else:
 
-                st.warning("Enter a valid numeric Customer ID.")
+                st.warning(
+                    "Enter a valid numeric Customer ID."
+                )
 
     st.divider()
 
@@ -1172,8 +1125,6 @@ elif page == "SQL Data Explorer":
         height=450
     )
 
-    # DOWNLOAD
-
     csv = filtered_df.to_csv(
         index=False
     ).encode("utf-8")
@@ -1184,8 +1135,6 @@ elif page == "SQL Data Explorer":
         file_name="credit_risk_filtered_data.csv",
         mime="text/csv"
     )
-
-    # DATABASE INFORMATION
 
     st.divider()
 
@@ -1208,7 +1157,381 @@ elif page == "SQL Data Explorer":
 
 
 # ============================================================
-# 16. FOOTER
+# 16. SQL QUERIES & ANSWERS
+# ============================================================
+
+elif page == "SQL Queries & Answers":
+
+    st.header("🧮 SQL Queries & Answers")
+
+    st.write(
+        "Execute your 20 SQL questions directly against "
+        "the MySQL credit_risk.loan_data table."
+    )
+
+    questions = [
+
+        ("Basic Queries", [
+
+            (
+                1,
+                "Retrieve all records from the loan_data table.",
+                "SELECT * FROM loan_data;"
+            ),
+
+            (
+                2,
+                "Display loan applications with contract type and status.",
+                """SELECT SK_ID_CURR, NAME_CONTRACT_TYPE,
+NAME_CONTRACT_STATUS
+FROM loan_data;"""
+            ),
+
+            (
+                3,
+                "Retrieve applications where contract status is Approved.",
+                """SELECT *
+FROM loan_data
+WHERE UPPER(TRIM(NAME_CONTRACT_STATUS)) = 'APPROVED';"""
+            ),
+
+            (
+                4,
+                "Retrieve applications where contract status is Refused.",
+                """SELECT *
+FROM loan_data
+WHERE UPPER(TRIM(NAME_CONTRACT_STATUS)) = 'REFUSED';"""
+            ),
+
+            (
+                5,
+                "Retrieve applications belonging to Repeater client type.",
+                """SELECT *
+FROM loan_data
+WHERE UPPER(TRIM(NAME_CLIENT_TYPE)) = 'REPEATER';"""
+            )
+
+        ]),
+
+        ("Aggregation Queries", [
+
+            (
+                6,
+                "Calculate the total number of loan applications.",
+                """SELECT COUNT(*) AS total_loan_applications
+FROM loan_data;"""
+            ),
+
+            (
+                7,
+                "Calculate total credit amount.",
+                """SELECT SUM(AMT_CREDIT) AS total_credit_amount
+FROM loan_data;"""
+            ),
+
+            (
+                8,
+                "Calculate average loan application amount.",
+                """SELECT AVG(AMT_APPLICATION) AS average_application_amount
+FROM loan_data;"""
+            ),
+
+            (
+                9,
+                "Count applications for each contract status.",
+                """SELECT NAME_CONTRACT_STATUS,
+COUNT(*) AS application_count
+FROM loan_data
+GROUP BY NAME_CONTRACT_STATUS
+ORDER BY application_count DESC;"""
+            ),
+
+            (
+                10,
+                "Calculate average annuity for each contract type.",
+                """SELECT NAME_CONTRACT_TYPE,
+ROUND(AVG(AMT_ANNUITY), 2) AS average_annuity
+FROM loan_data
+GROUP BY NAME_CONTRACT_TYPE
+ORDER BY average_annuity DESC;"""
+            ),
+
+            (
+                11,
+                "Retrieve applications with credit above 500,000.",
+                """SELECT *
+FROM loan_data
+WHERE AMT_CREDIT > 500000;"""
+            ),
+
+            (
+                12,
+                "Find applications with down payment above 50,000.",
+                """SELECT *
+FROM loan_data
+WHERE AMT_DOWN_PAYMENT > 50000;"""
+            ),
+
+            (
+                13,
+                "Count applications for each client type.",
+                """SELECT NAME_CLIENT_TYPE,
+COUNT(*) AS application_count
+FROM loan_data
+GROUP BY NAME_CLIENT_TYPE
+ORDER BY application_count DESC;"""
+            ),
+
+            (
+                14,
+                "Calculate average credit by contract status.",
+                """SELECT NAME_CONTRACT_STATUS,
+ROUND(AVG(AMT_CREDIT), 2) AS average_credit_amount
+FROM loan_data
+GROUP BY NAME_CONTRACT_STATUS
+ORDER BY average_credit_amount DESC;"""
+            ),
+
+            (
+                15,
+                "Find the top 5 product combinations by application count.",
+                None
+            )
+
+        ]),
+
+        ("Financial Tracking Queries", [
+
+            (
+                16,
+                "Calculate total credit for Approved and Refused applications.",
+                """SELECT
+    SUM(CASE
+        WHEN UPPER(TRIM(NAME_CONTRACT_STATUS)) = 'APPROVED'
+        THEN AMT_CREDIT ELSE 0
+    END) AS approved_total_credit,
+
+    SUM(CASE
+        WHEN UPPER(TRIM(NAME_CONTRACT_STATUS)) = 'REFUSED'
+        THEN AMT_CREDIT ELSE 0
+    END) AS refused_total_credit
+
+FROM loan_data;"""
+            ),
+
+            (
+                17,
+                "Find top 3 contract types by average credit.",
+                """SELECT NAME_CONTRACT_TYPE,
+ROUND(AVG(AMT_CREDIT), 2) AS average_credit_amount
+FROM loan_data
+GROUP BY NAME_CONTRACT_TYPE
+ORDER BY average_credit_amount DESC
+LIMIT 3;"""
+            ),
+
+            (
+                18,
+                "Calculate total applications by payment type.",
+                """SELECT NAME_PAYMENT_TYPE,
+COUNT(*) AS total_applications
+FROM loan_data
+GROUP BY NAME_PAYMENT_TYPE
+ORDER BY total_applications DESC;"""
+            ),
+
+            (
+                19,
+                "Find top 5 seller industries by total credit.",
+                """SELECT NAME_SELLER_INDUSTRY,
+SUM(AMT_CREDIT) AS total_credit_amount
+FROM loan_data
+GROUP BY NAME_SELLER_INDUSTRY
+ORDER BY total_credit_amount DESC
+LIMIT 5;"""
+            ),
+
+            (
+                20,
+                "Calculate approval percentage by contract type.",
+                """SELECT
+    NAME_CONTRACT_TYPE,
+    COUNT(*) AS total_applications,
+
+    SUM(CASE
+        WHEN UPPER(TRIM(NAME_CONTRACT_STATUS)) = 'APPROVED'
+        THEN 1 ELSE 0
+    END) AS approved_applications,
+
+    ROUND(
+        100.0 * SUM(CASE
+            WHEN UPPER(TRIM(NAME_CONTRACT_STATUS)) = 'APPROVED'
+            THEN 1 ELSE 0
+        END) / NULLIF(COUNT(*), 0),
+        2
+    ) AS approval_percentage
+
+FROM loan_data
+GROUP BY NAME_CONTRACT_TYPE
+ORDER BY approval_percentage DESC;"""
+            )
+
+        ])
+
+    ]
+
+    # SQL SUMMARY
+
+    q1, q2, q3 = st.columns(3)
+
+    q1.metric("SQL Questions", "20")
+    q2.metric("Categories", str(len(questions)))
+    q3.metric("Source", "MySQL - loan_data")
+
+    st.info(
+        "Choose a question and click its Run Query button."
+    )
+
+    # DYNAMIC QUESTION 15 COLUMN DETECTION
+
+    product_column_pairs = [
+
+        ("PRODUCT_COMBINATION",),
+
+        ("NAME_GOODS_CATEGORY", "NAME_PRODUCT_TYPE"),
+
+        ("NAME_GOODS_CATEGORY", "NAME_PORTFOLIO"),
+
+        ("NAME_PRODUCT_TYPE", "NAME_PORTFOLIO")
+
+    ]
+
+    selected_product_columns = next(
+        (
+            pair
+            for pair in product_column_pairs
+            if all(col in df.columns for col in pair)
+        ),
+        None
+    )
+
+    # DISPLAY QUESTIONS
+
+    for category, category_questions in questions:
+
+        st.subheader(category)
+
+        for number, question, sql_query in category_questions:
+
+            with st.expander(
+                f"Question {number}: {question}",
+                expanded=False
+            ):
+
+                actual_sql = sql_query
+
+                if number == 15:
+
+                    if selected_product_columns:
+
+                        columns_sql = ", ".join(
+                            f"`{col}`"
+                            for col in selected_product_columns
+                        )
+
+                        actual_sql = f"""
+SELECT {columns_sql},
+COUNT(*) AS application_count
+FROM loan_data
+GROUP BY {columns_sql}
+ORDER BY application_count DESC
+LIMIT 5;
+"""
+
+                        st.caption(
+                            "Using columns: "
+                            + ", ".join(selected_product_columns)
+                        )
+
+                    else:
+
+                        st.warning(
+                            "No supported product combination column "
+                            "was found in the dataset."
+                        )
+
+                if actual_sql is None:
+                    continue
+
+                st.markdown("**SQL Query**")
+
+                st.code(
+                    actual_sql,
+                    language="sql"
+                )
+
+                run_query = st.button(
+                    f"▶ Run Query {number}",
+                    key=f"run_sql_query_{number}"
+                )
+
+                if run_query:
+
+                    try:
+
+                        with st.spinner(
+                            f"Executing SQL Query {number}..."
+                        ):
+
+                            with engine.connect() as connection:
+
+                                result_df = pd.read_sql(
+                                    text(actual_sql),
+                                    connection
+                                )
+
+                        st.success(
+                            f"Query {number} executed successfully. "
+                            f"{len(result_df):,} row(s) returned."
+                        )
+
+                        st.markdown("**Query Result**")
+
+                        st.dataframe(
+                            result_df,
+                            use_container_width=True,
+                            hide_index=True,
+                            height=420
+                        )
+
+                        result_csv = (
+                            result_df.to_csv(index=False)
+                            .encode("utf-8")
+                        )
+
+                        st.download_button(
+                            label=f"⬇️ Download Query {number} Results",
+                            data=result_csv,
+                            file_name=(
+                                f"credit_risk_query_{number}_results.csv"
+                            ),
+                            mime="text/csv",
+                            key=f"download_sql_query_{number}"
+                        )
+
+                    except Exception as error:
+
+                        st.error(
+                            f"Query {number} could not be executed."
+                        )
+
+                        st.exception(error)
+
+                st.divider()
+
+
+# ============================================================
+# 17. FOOTER
 # ============================================================
 
 st.divider()
@@ -1226,4 +1549,3 @@ st.markdown(
     """,
     unsafe_allow_html=True
 )
-
