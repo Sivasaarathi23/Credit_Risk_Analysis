@@ -25,31 +25,38 @@ st.set_page_config(
 )
 
 
+
 # ============================================================
 # 2. CUSTOM DESIGN
 # ============================================================
 
 st.markdown("""
 <style>
+
+/* Main Application Background */
 .stApp {
     background-color: #F5F7FB;
     color: #172554;
 }
 
+/* Main Container Spacing */
 .block-container {
     padding-top: 1.5rem;
     padding-bottom: 2rem;
 }
 
+/* Headings */
 h1, h2, h3, h4 {
     color: #172554 !important;
     font-weight: 700 !important;
 }
 
+/* Paragraphs, Labels and Lists */
 p, label, li {
     color: #334155 !important;
 }
 
+/* Metric Cards */
 [data-testid="stMetric"] {
     background-color: #FFFFFF !important;
     border: 1px solid #DCE3EF;
@@ -57,37 +64,71 @@ p, label, li {
     border-radius: 12px;
 }
 
+/* Metric Labels */
 [data-testid="stMetricLabel"] {
     color: #475569 !important;
 }
 
+/* Metric Values */
 [data-testid="stMetricValue"] {
     color: #1D4ED8 !important;
     font-weight: 700 !important;
 }
 
+/* Sidebar Background */
 [data-testid="stSidebar"] {
     background-color: #EAF0F8 !important;
 }
 
+/* Text Input */
 .stTextInput input {
     color: #172554 !important;
     background-color: #FFFFFF !important;
 }
 
+/* Buttons */
 .stButton button {
-    background-color: #2563EB;
-    color: white !important;
+    background-color: #2563EB !important;
+    color: #FFFFFF !important;
     border-radius: 8px;
     border: none;
     font-weight: 600;
 }
 
+/* =========================================
+   SUCCESS ALERT - MYSQL / DATABASE CONNECTED
+   ========================================= */
+
+/* Success Message Background */
 [data-testid="stAlert"] {
-    border-radius: 10px;
+    background-color: #E8F5E9 !important;
+    border: 2px solid #2E7D32 !important;
+    border-radius: 12px !important;
+    padding: 15px !important;
 }
+
+/* Success Message Text */
+[data-testid="stAlert"] p,
+[data-testid="stAlert"] div,
+[data-testid="stAlert"] span {
+    color: #14532D !important;
+    font-weight: 600 !important;
+}
+
+/* Success Message Icon */
+[data-testid="stAlert"] svg {
+    color: #15803D !important;
+    fill: none !important;
+}
+
+/* Prevent dark backgrounds inside success alert */
+[data-testid="stAlert"] > div {
+    background-color: transparent !important;
+}
+
 </style>
 """, unsafe_allow_html=True)
+
 
 
 # ============================================================
@@ -230,9 +271,6 @@ for col in numeric_columns:
             errors="coerce"
         )
 
-
-# Do not drop duplicates here.
-# Display the actual number of records stored in MySQL.
 
 
 # ============================================================
@@ -555,6 +593,7 @@ elif page == "Credit Risk Analysis":
         )
 
 
+
 # ============================================================
 # 11. CUSTOMER DEMOGRAPHICS
 # ============================================================
@@ -563,12 +602,32 @@ elif page == "Customer Demographics":
 
     st.header("👥 Customer Demographics")
 
-    if "CODE_GENDER" in df.columns:
+    st.markdown(
+        "Explore customer characteristics and available "
+        "loan application information."
+    )
+
+    # Identify available database columns
+    column_lookup = {
+        str(col).strip().upper(): col
+        for col in df.columns
+    }
+
+    def get_col(name):
+        return column_lookup.get(name.upper())
+
+    # ========================================================
+    # 1. GENDER DISTRIBUTION
+    # ========================================================
+
+    gender_col = get_col("CODE_GENDER")
+
+    if gender_col:
 
         st.subheader("Gender Distribution")
 
         gender_df = (
-            df["CODE_GENDER"]
+            df[gender_col]
             .fillna("Unknown")
             .value_counts()
             .reset_index()
@@ -580,17 +639,24 @@ elif page == "Customer Demographics":
             gender_df,
             names="Gender",
             values="Count",
-            hole=0.4
+            hole=0.4,
+            title="Customer Gender Distribution"
         )
 
         chart(fig)
 
-    if "NAME_EDUCATION_TYPE" in df.columns:
+    # ========================================================
+    # 2. EDUCATION DISTRIBUTION
+    # ========================================================
+
+    education_col = get_col("NAME_EDUCATION_TYPE")
+
+    if education_col:
 
         st.subheader("Education Distribution")
 
         edu_df = (
-            df["NAME_EDUCATION_TYPE"]
+            df[education_col]
             .fillna("Unknown")
             .value_counts()
             .reset_index()
@@ -602,17 +668,24 @@ elif page == "Customer Demographics":
             edu_df,
             x="Education",
             y="Count",
-            color="Education"
+            color="Education",
+            title="Customer Education Distribution"
         )
 
         chart(fig)
 
-    if "NAME_INCOME_TYPE" in df.columns:
+    # ========================================================
+    # 3. INCOME TYPE DISTRIBUTION
+    # ========================================================
+
+    income_col = get_col("NAME_INCOME_TYPE")
+
+    if income_col:
 
         st.subheader("Income Type Distribution")
 
         income_df = (
-            df["NAME_INCOME_TYPE"]
+            df[income_col]
             .fillna("Unknown")
             .value_counts()
             .reset_index()
@@ -624,17 +697,24 @@ elif page == "Customer Demographics":
             income_df,
             x="Income Type",
             y="Count",
-            color="Income Type"
+            color="Income Type",
+            title="Customer Income Type Distribution"
         )
 
         chart(fig)
 
-    if "OCCUPATION_TYPE" in df.columns:
+    # ========================================================
+    # 4. OCCUPATION DISTRIBUTION
+    # ========================================================
+
+    occupation_col = get_col("OCCUPATION_TYPE")
+
+    if occupation_col:
 
         st.subheader("Occupation Distribution")
 
         occupation_df = (
-            df["OCCUPATION_TYPE"]
+            df[occupation_col]
             .fillna("Unknown")
             .value_counts()
             .head(10)
@@ -653,12 +733,18 @@ elif page == "Customer Demographics":
 
         chart(fig)
 
-    if "NAME_FAMILY_STATUS" in df.columns:
+    # ========================================================
+    # 5. FAMILY STATUS DISTRIBUTION
+    # ========================================================
+
+    family_col = get_col("NAME_FAMILY_STATUS")
+
+    if family_col:
 
         st.subheader("Family Status Distribution")
 
         family_df = (
-            df["NAME_FAMILY_STATUS"]
+            df[family_col]
             .fillna("Unknown")
             .value_counts()
             .reset_index()
@@ -669,25 +755,159 @@ elif page == "Customer Demographics":
         fig = px.pie(
             family_df,
             names="Family Status",
-            values="Count"
+            values="Count",
+            title="Customer Family Status Distribution"
         )
 
         chart(fig)
 
-    if "DAYS_BIRTH" in df.columns:
+    # ========================================================
+    # 6. CUSTOMER AGE DISTRIBUTION
+    # ========================================================
+
+    birth_col = get_col("DAYS_BIRTH")
+
+    if birth_col:
 
         st.subheader("Customer Age Distribution")
 
-        age = df["DAYS_BIRTH"].abs() / 365.25
+        age = (
+            pd.to_numeric(
+                df[birth_col],
+                errors="coerce"
+            ).abs() / 365.25
+        ).dropna()
 
-        fig = px.histogram(
-            x=age,
-            nbins=30,
-            labels={"x": "Age (Years)"},
-            title="Customer Age Distribution"
-        )
+        if not age.empty:
 
-        chart(fig)
+            fig = px.histogram(
+                x=age,
+                nbins=30,
+                labels={"x": "Age (Years)"},
+                title="Customer Age Distribution"
+            )
+
+            chart(fig)
+
+    # ========================================================
+    # 7. FALLBACK ANALYSIS
+    # ========================================================
+
+    demographic_columns = [
+        "CODE_GENDER",
+        "NAME_EDUCATION_TYPE",
+        "NAME_INCOME_TYPE",
+        "OCCUPATION_TYPE",
+        "NAME_FAMILY_STATUS",
+        "DAYS_BIRTH"
+    ]
+
+    available_demographics = [
+        col for col in demographic_columns
+        if get_col(col) is not None
+    ]
+
+    if not available_demographics:
+
+        # Categorical variable distributions
+
+        categorical_columns = [
+            "NAME_CONTRACT_TYPE",
+            "NAME_CONTRACT_STATUS",
+            "NAME_CLIENT_TYPE",
+            "NAME_PAYMENT_TYPE",
+            "NAME_PORTFOLIO",
+            "NAME_PRODUCT_TYPE",
+            "NAME_SELLER_INDUSTRY",
+            "CHANNEL_TYPE"
+        ]
+
+        for column in categorical_columns:
+
+            actual_col = get_col(column)
+
+            if actual_col is not None:
+
+                st.subheader(
+                    f"{column} Distribution"
+                )
+
+                temp_df = (
+                    df[actual_col]
+                    .fillna("Unknown")
+                    .value_counts()
+                    .head(15)
+                    .reset_index()
+                )
+
+                temp_df.columns = [
+                    "Category",
+                    "Count"
+                ]
+
+                fig = px.bar(
+                    temp_df,
+                    x="Category",
+                    y="Count",
+                    color="Category",
+                    title=f"{column} Distribution"
+                )
+
+                chart(fig)
+
+        # Numerical variable distributions
+
+        numerical_columns = [
+            "AMT_APPLICATION",
+            "AMT_CREDIT",
+            "AMT_ANNUITY",
+            "AMT_DOWN_PAYMENT",
+            "AMT_GOODS_PRICE",
+            "CNT_PAYMENT"
+        ]
+
+        for column in numerical_columns:
+
+            actual_col = get_col(column)
+
+            if actual_col is not None:
+
+                values = pd.to_numeric(
+                    df[actual_col],
+                    errors="coerce"
+                ).dropna()
+
+                if not values.empty:
+
+                    st.subheader(
+                        f"{column} Distribution"
+                    )
+
+                    fig = px.histogram(
+                        x=values,
+                        nbins=30,
+                        title=f"{column} Distribution",
+                        labels={
+                            "x": column,
+                            "y": "Number of Applications"
+                        }
+                    )
+
+                    chart(fig)
+
+    # ========================================================
+    # 8. DATABASE COLUMN INFORMATION
+    # ========================================================
+
+    with st.expander("View Database Columns"):
+
+        st.write("Available MySQL Columns:")
+
+        st.write(df.columns.tolist())
+
+        st.write("Demographic Columns Found:")
+
+        st.write(available_demographics)
 
 
 # ============================================================
